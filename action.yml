@@ -1,0 +1,83 @@
+name: Search-Console-Daten abrufen
+description: >-
+  Holt die Leistungsdaten abgeschlossener Monate aus der Google Search Console
+  und committet sie als CSV in einen eigenen Datenbranch des aufrufenden Repos.
+author: Patrick Miletic
+
+inputs:
+  site-url:
+    description: 'Property genau wie in der Search Console, z. B. "sc-domain:example.de" oder "https://www.example.de/"'
+    required: true
+  client-id:
+    description: OAuth-Client-ID (als Secret übergeben)
+    required: true
+  client-secret:
+    description: OAuth-Clientschlüssel (als Secret übergeben)
+    required: true
+  refresh-token:
+    description: Refresh-Token aus token-holen.mjs (als Secret übergeben)
+    required: true
+  months:
+    description: Wie viele abgeschlossene Monate (neu) holen? 1–16
+    required: false
+    default: '3'
+  data-branch:
+    description: Branch, in den die Daten geschrieben werden
+    required: false
+    default: search-console-daten
+
+runs:
+  using: composite
+  steps:
+    - name: Repository holen
+      uses: actions/checkout@v7
+      with:
+        path: .search-console/repo
+        fetch-depth: 1
+
+    - name: Node einrichten
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+
+    - name: Datenbranch vorbereiten
+      shell: bash
+      working-directory: .search-console/repo
+      env:
+        DATA_BRANCH: ${{ inputs.data-branch }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        if git ls-remote --exit-code --heads origin "$DATA_BRANCH" >/dev/null; then
+          git fetch --depth=1 origin "$DATA_BRANCH"
+          git worktree add -B "$DATA_BRANCH" ../daten "origin/$DATA_BRANCH"
+        else
+          git worktree add --detach ../daten
+          git -C ../daten checkout --orphan "$DATA_BRANCH"
+          git -C ../daten rm -rf --quiet --ignore-unmatch .
+        fi
+
+    - name: Daten abrufen
+      shell: bash
+      env:
+        GSC_OAUTH_CLIENT_ID: ${{ inputs.client-id }}
+        GSC_OAUTH_CLIENT_SECRET: ${{ inputs.client-secret }}
+        GSC_OAUTH_REFRESH_TOKEN: ${{ inputs.refresh-token }}
+        GSC_SITE_URL: ${{ inputs.site-url }}
+        GSC_MONTHS: ${{ inputs.months }}
+        GSC_OUT_DIR: ${{ github.workspace }}/.search-console/daten
+      run: node "$GITHUB_ACTION_PATH/fetch.mjs"
+
+    - name: Daten committen
+      shell: bash
+      working-directory: .search-console/daten
+      env:
+        DATA_BRANCH: ${{ inputs.data-branch }}
+      run: |
+        git add -A
+        if git diff --cached --quiet; then
+          echo "Keine Änderungen."
+          exit 0
+        fi
+        git commit -m "Search-Console-Daten $(date -u +%Y-%m-%d)"
+        git push origin "HEAD:$DATA_BRANCH"

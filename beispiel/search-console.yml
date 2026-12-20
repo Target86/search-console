@@ -1,0 +1,33 @@
+# Vorlage: als .github/workflows/search-console.yml ins Projekt kopieren.
+# Anleitung: https://github.com/Target86/search-console#readme
+name: Search-Console-Daten abrufen
+
+on:
+  schedule:
+    # Am 5. jedes Monats, 04:17 UTC – dann sind die Daten des Vormonats weitgehend final.
+    - cron: '17 4 5 * *'
+  workflow_dispatch:
+    inputs:
+      months:
+        description: 'Wie viele abgeschlossene Monate holen? (1–16; 16 = alles, was Google vorhält)'
+        required: false
+        default: '3'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: search-console
+  cancel-in-progress: false
+
+jobs:
+  abruf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Target86/search-console@v1
+        with:
+          site-url: ${{ vars.GSC_SITE_URL }}
+          months: ${{ inputs.months || '3' }}
+          client-id: ${{ secrets.GSC_OAUTH_CLIENT_ID }}
+          client-secret: ${{ secrets.GSC_OAUTH_CLIENT_SECRET }}
+          refresh-token: ${{ secrets.GSC_OAUTH_REFRESH_TOKEN }}
